@@ -3,7 +3,7 @@ import { Detector, Resampler, encodeClip, FRAME, FRAME_MS } from './detector.js'
 import { createVad } from './vad.js';
 
 const $ = id => document.getElementById(id);
-const VERSION = '0.1.0', MAYBE_MAX = 30;
+const VERSION = '0.1.1', MAYBE_MAX = 30;
 const cfg = { sens: 'mid', days: 3, keep: false, plug: true };
 try { Object.assign(cfg, JSON.parse(localStorage.negoto || '{}')); } catch {}
 const save = () => { try { localStorage.negoto = JSON.stringify(cfg); } catch {} };
@@ -135,11 +135,19 @@ async function closeMic(r) {
 async function stop() {
   const r = rec; if (!r || r.stopping) return;
   r.stopping = true;
-  await closeMic(r);
-  await r.chain; await r.det.flush().catch(console.error);
-  r.night.end = r.night.seen = Date.now();
-  await db.putNight(r.night);
+  let failed = false;
+  try {
+    await closeMic(r);
+    await r.chain; await r.det.flush().catch(console.error);
+    r.night.end = r.night.seen = Date.now();
+    await db.putNight(r.night);
+  } catch (e) { console.error(e); failed = true; }
+  // 保存に失敗しても、暗い画面に閉じ込めない
   rec = null; $('dark').hidden = true;
+  if (failed) {
+    current = r.night.id; tab = 'talk'; go('list').catch(console.error);
+    return toast('終了時の記録を保存できませんでした。端末の空き容量を確かめてください');
+  }
   $('bat1').value = ''; if (batt) $('bat1').value = Math.round(batt.level * 100);
   $('sheet').hidden = false; current = r.night.id;
 }
