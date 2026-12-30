@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ねごと</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4c7df0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ねごと">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg hidden><defs>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+</defs></svg>
+
+<main>
+<section id="v-home">
+  <header class="hero">
+    <p class="app">ねごと</p>
+    <h1 id="hello">今夜も録ってみましょう</h1>
+    <button id="start" class="start"><svg><use href="#moon"/></svg><span id="startLabel">おやすみ</span></button>
+    <p id="startHint">押すと録音を始めて、画面が暗くなります</p>
+  </header>
+  <div class="body">
+    <div class="card pair">
+      <label for="bat0">今の電池残量</label>
+      <span class="num"><input id="bat0" type="number" inputmode="numeric" min="0" max="100" placeholder="--"> %</span>
+      <label for="plug">充電しながら録る</label>
+      <input id="plug" type="checkbox" class="sw" checked>
+    </div>
+    <div id="latest"></div>
+    <div class="card tips">
+      <h2>寝る前に</h2>
+      <ul>
+        <li>充電につなぎ、枕元の硬い台に置く（布団や枕で覆わない）</li>
+        <li>低電力モードを切り、おやすみモードにする</li>
+        <li>電源ボタンを押さない。画面を消すと録音が止まります</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="v-list" hidden>
+  <header class="top"><h1>録音の一覧</h1><div id="chips" class="chips"></div></header>
+  <div class="body" id="night"></div>
+</section>
+
+<section id="v-set" hidden>
+  <header class="top"><h1>設定</h1></header>
+  <div class="body">
+    <div class="card">
+      <h2>感度</h2>
+      <div class="seg" id="sens"><button data-v="low">低い</button><button data-v="mid">標準</button><button data-v="high">高い</button></div>
+      <p class="sub" id="sensText"></p>
+    </div>
+    <div class="card">
+      <h2>未確定を自動で消すまで</h2>
+      <div class="seg" id="days"><button data-v="1">1日</button><button data-v="3">3日</button><button data-v="7">7日</button><button data-v="0">消さない</button></div>
+    </div>
+    <div class="card pair">
+      <label for="keep">物音も「未確定」に残す<small>寝言の取りこぼしを確かめたいときに使います</small></label>
+      <input id="keep" type="checkbox" class="sw">
+    </div>
+    <div class="card"><h2>保存場所</h2><p class="sub">録音はこの端末の中だけに保存され、外部には送られません。ブラウザのデータを消すと録音も消えます。</p><p class="sub" id="usage"></p></div>
+    <p class="sub center">試作版 0.1.0　<a href="THIRD_PARTY_LICENSES.txt">使用しているOSS</a></p>
+  </div>
+</section>
+</main>
+
+<nav id="tabs">
+  <button data-t="home"><svg><use href="#moon"/></svg>録音</button>
+  <button data-t="list"><svg><use href="#list"/></svg>一覧</button>
+  <button data-t="set"><svg><use href="#gear"/></svg>設定</button>
+</nav>
+
+<div id="dark" hidden>
+  <div id="darkInfo">
+    <p id="clock"></p><p id="darkState"></p>
+    <button id="stop"><i></i><span>長押しで終了</span></button>
+  </div>
+</div>
+
+<div id="sheet" class="sheet" hidden><form class="card" id="endForm">
+  <h2>おはようございます</h2>
+  <p class="sub">今の電池残量を入れると、減り方を記録します。</p>
+  <span class="num"><input id="bat1" type="number" inputmode="numeric" min="0" max="100" placeholder="--" aria-label="今の電池残量"> %</span>
+  <button class="primary">録音を見る</button>
+</form></div>
+<div id="toast" role="status" hidden><span></span><button hidden>元に戻す</button></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
