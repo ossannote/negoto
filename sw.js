@@ -1,5 +1,5 @@
 // 電波がなくても動くように保存しておく。更新したら V の番号を上げる
-const V = 'negoto-0.2.0';
+const V = 'negoto-0.3.0';
 const BIG = ['vendor/ort.wasm.bundle.min.mjs', 'vendor/ort-wasm-simd-threaded.wasm', 'vendor/silero_vad.onnx', 'vendor/transformers.web.min.js'];
 const APP = ['./', 'style.css', 'app.js', 'db.js', 'detector.js', 'vad.js', 'worklet.js', 'asr-worker.js', 'asr-text.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'THIRD_PARTY_LICENSES.txt'];
 // cache: 'reload' で、ブラウザの一時キャッシュに残った古いファイルを取り込まないようにする

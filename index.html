@@ -73,11 +73,16 @@
       <input id="keep" type="checkbox" class="sw">
     </div>
     <div class="card pair">
-      <label for="asr">録音を文字にする<small>初回だけ、音声認識のモデル（約80MB）をダウンロードします。Wi-Fiでの利用をおすすめします</small></label>
+      <label for="asr">録音を文字にする<small>初回だけ、音声認識のモデルをダウンロードします。Wi-Fiでの利用をおすすめします</small></label>
       <input id="asr" type="checkbox" class="sw">
     </div>
+    <div class="card">
+      <h2>文字起こしの精度</h2>
+      <div class="seg" id="asrM"><button data-v="base">標準</button><button data-v="small">高精度</button></div>
+      <p class="sub" id="asrText"></p>
+    </div>
     <div class="card"><h2>保存場所</h2><p class="sub">録音と文字起こしはこの端末の中だけに保存され、外部には送られません。ブラウザのデータを消すと録音も消えます。</p><p class="sub" id="usage"></p></div>
-    <p class="sub center">試作版 0.2.0　<a href="THIRD_PARTY_LICENSES.txt">使用しているOSS</a></p>
+    <p class="sub center">試作版 0.3.0　<a href="THIRD_PARTY_LICENSES.txt">使用しているOSS</a></p>
   </div>
 </section>
 </main>

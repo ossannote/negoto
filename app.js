@@ -3,8 +3,8 @@ import { Detector, Resampler, encodeClip, FRAME, FRAME_MS } from './detector.js'
 import { createVad } from './vad.js';
 
 const $ = id => document.getElementById(id);
-const VERSION = '0.2.0', MAYBE_MAX = 30;
-const cfg = { sens: 'mid', days: 3, keep: false, plug: true, asr: false };
+const VERSION = '0.3.0', MAYBE_MAX = 30;
+const cfg = { sens: 'mid', days: 3, keep: false, plug: true, asr: false, asrM: 'base' };
 try { Object.assign(cfg, JSON.parse(localStorage.negoto || '{}')); } catch {}
 const save = () => { try { localStorage.negoto = JSON.stringify(cfg); } catch {} };
 const hm = t => new Date(t).toLocaleTimeString('ja-JP', { hour: 'numeric', minute: '2-digit' });
@@ -185,7 +185,8 @@ $('endForm').addEventListener('submit', async e => {
 let asr = null, asrErr = ''; // asrErr: 前回うまくいかなかった理由
 const asrSkip = new Set(); // 今回うまくいかなかった録音
 const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
-const waiting = async () => (await db.allClips()).filter(c => c.text === undefined && (!c.noise || c.kind === 'talk') && !asrSkip.has(c.id))
+// 高精度に変えたら、標準で文字にした録音もやり直す（逆はしない）
+const waiting = async () => (await db.allClips()).filter(c => (c.text === undefined || cfg.asrM === 'small' && c.by !== 'small') && (!c.noise || c.kind === 'talk') && !asrSkip.has(c.id))
   .sort((a, b) => (b.kind === 'talk') - (a.kind === 'talk') || b.at - a.at);
 const tries = n => { try { if (n) localStorage.negotoAsrTry = n; else delete localStorage.negotoAsrTry; } catch {} };
 const textHtml = c => c.text ? `「${esc(c.text)}」` : c.text === '' ? '言葉としては聞き取れませんでした' : '';
@@ -209,13 +210,13 @@ async function runAsr() {
         a.cancel = () => ok(null);
         w.onerror = e => ok({ fatal: true, error: e.message || '読み込めません' });
         w.onmessage = ({ data: d }) => { if (d.id) return ok(d); if (d.ready) a.ready = true; else a.mb = d.mb; drawAsr(); };
-        w.postMessage({ id: c.id, wav });
+        w.postMessage({ id: c.id, wav, model: cfg.asrM });
       });
       if (asr !== a || !r) return;
       tries(0);
       if (r.fatal) { console.error(r.error); error = '文字起こしの準備ができませんでした。通信の状態を確かめて、もう一度お試しください'; break; }
       if (r.error) { console.error(r.error); asrSkip.add(c.id); error = '文字にできない録音がありました'; continue; }
-      await db.setText(c.id, r.text);
+      await db.setText(c.id, r.text, cfg.asrM);
       const el = document.querySelector(`[data-c="${c.id}"] .text`);
       if (el) { el.innerHTML = textHtml(r); el.classList.toggle('none', !r.text); }
     }
@@ -228,11 +229,16 @@ async function runAsr() {
 function drawAsr() {
   const el = $('asrBox'); if (!el) return;
   const box = (msg, btn) => `<div class="card"><p class="sub">${msg}</p>${btn ? `<button class="more" data-a="asr">${btn}</button>` : ''}</div>`;
-  el.innerHTML = !cfg.asr ? box('録音を文字にして読めます。初回だけ、音声認識のモデル（約80MB）をダウンロードします。録音が端末の外に送られることはありません。', '文字起こしを始める')
+  el.innerHTML = !cfg.asr ? box(`録音を文字にして読めます。初回だけ、音声認識のモデル（約${cfg.asrM === 'small' ? 250 : 80}MB）をダウンロードします。録音が端末の外に送られることはありません。`, '文字起こしを始める')
     : asr ? box(asr.ready ? `文字にしています（残り${asr.left}件）` : `文字起こしの準備をしています${asr.mb ? `（${Math.round(asr.mb)}MB）` : ''}`)
     : asrErr ? box(asrErr, 'もう一度試す') : '';
   el.hidden = !el.innerHTML;
 }
+const ASR_TEXT = { base: '約80MB。はっきりした声向けです。', small: '約250MB。小声やこもった声の聞き間違いが減りますが、数倍の時間がかかり、機種によっては途中で止まることがあります。文字にした録音もやり直します。' };
+$('asrM').onclick = e => {
+  const v = e.target.dataset.v; if (!v || v === cfg.asrM) return;
+  stopAsr(); cfg.asrM = v; save(); drawSet(); asrSkip.clear(); runAsr();
+};
 function setAsr(on) {
   cfg.asr = on; save(); $('asr').checked = on;
   if (on) { asrSkip.clear(); runAsr(); } else stopAsr();
@@ -339,8 +345,8 @@ $('chips').addEventListener('click', e => { const id = e.target.dataset.id; if (
 /* ---------- 設定・起動 ---------- */
 const SENS_TEXT = { low: 'はっきりした寝言だけを録ります。無駄な録音は最も少なくなります。', mid: 'まずはこの設定でお試しください。', high: '小さなつぶやきも拾いますが、咳やいびきが「寝言」に混ざりやすくなります。' };
 async function drawSet() {
-  for (const k of ['sens', 'days']) $(k).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(cfg[k])));
-  $('asr').checked = cfg.asr; $('sensText').textContent = SENS_TEXT[cfg.sens]; $('keep').checked = cfg.keep;
+  for (const k of ['sens', 'days', 'asrM']) $(k).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(cfg[k])));
+  $('asr').checked = cfg.asr; $('asrText').textContent = ASR_TEXT[cfg.asrM]; $('sensText').textContent = SENS_TEXT[cfg.sens]; $('keep').checked = cfg.keep;
   const e = await navigator.storage?.estimate?.().catch(() => null);
   $('usage').textContent = e?.usage ? `使用量：約${Math.round(e.usage / 1e6)}MB（アプリ本体を含む）` : '';
 }
@@ -366,8 +372,13 @@ navigator.getBattery?.().then(b => { batt = b; $('bat0').value = Math.round(b.le
 (async () => {
   for (const n of await db.nights()) if (!n.end) { n.end = n.seen; n.cut = true; await db.putNight(n); } // 途中で落ちた夜
   if (cfg.days) for (const c of await db.allClips()) if (c.kind === 'maybe' && Date.now() - c.at > cfg.days * 864e5) await db.delClip(c.id);
-  // 文字起こしの準備中に2回続けて落ちたら、開くたびに落ちるのを防ぐため切る
-  if (+(localStorage.negotoAsrTry || 0) >= 2) { tries(0); cfg.asr = false; save(); toast('文字起こしの途中でアプリが止まったため、文字起こしを切りました。設定から戻せます'); }
+  // 文字起こしの準備中に2回続けて落ちたら、開くたびに落ちるのを防ぐため、軽くするか切る
+  if (+(localStorage.negotoAsrTry || 0) >= 2) {
+    tries(0);
+    if (cfg.asrM === 'small') { cfg.asrM = 'base'; toast('文字起こしの途中でアプリが止まったため、精度を「標準」に戻しました'); }
+    else { cfg.asr = false; toast('文字起こしの途中でアプリが止まったため、文字起こしを切りました。設定から戻せます'); }
+    save();
+  }
   await go('home');
   runAsr();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
