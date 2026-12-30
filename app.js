@@ -3,8 +3,8 @@ import { Detector, Resampler, encodeClip, FRAME, FRAME_MS } from './detector.js'
 import { createVad } from './vad.js';
 
 const $ = id => document.getElementById(id);
-const VERSION = '0.1.1', MAYBE_MAX = 30;
-const cfg = { sens: 'mid', days: 3, keep: false, plug: true };
+const VERSION = '0.2.0', MAYBE_MAX = 30;
+const cfg = { sens: 'mid', days: 3, keep: false, plug: true, asr: false };
 try { Object.assign(cfg, JSON.parse(localStorage.negoto || '{}')); } catch {}
 const save = () => { try { localStorage.negoto = JSON.stringify(cfg); } catch {} };
 const hm = t => new Date(t).toLocaleTimeString('ja-JP', { hour: 'numeric', minute: '2-digit' });
@@ -56,7 +56,7 @@ async function wake(r) {
 
 async function start() {
   if (rec) return;
-  stopAudio();
+  stopAudio(); stopAsr();
   $('start').disabled = true; $('startLabel').textContent = '準備中';
   const r = rec = { ctx: new AudioContext(), chain: Promise.resolve(), buf: [], last: Date.now(), alive: Date.now(), retry: 0, talk: 0, maybes: [] };
   const lockP = wake(r); // タップ直後に求める
@@ -152,6 +152,7 @@ async function stop() {
   $('sheet').hidden = false; current = r.night.id;
 }
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) tries(0); // 自分で閉じた場合は、落ちたとはみなさない
   if (!rec?.det) return;
   if (document.hidden) { note('画面が消えたか、別のアプリに切り替わりました'); db.putNight(rec.night).catch(() => {}); }
   else { wake(rec); rec.ctx.resume().catch(() => {}); peek(); }
@@ -178,6 +179,65 @@ $('endForm').addEventListener('submit', async e => {
   if (n) { n.bat1 = pct('bat1'); await db.putNight(n); }
   $('bat0').value = ''; $('sheet').hidden = true; tab = 'talk'; go('list');
 });
+
+/* ---------- 文字起こし ---------- */
+// 録音中は動かさない（電池と、寝言の判定を優先する）。終わったらワーカーを止めてメモリを空ける
+let asr = null, asrErr = ''; // asrErr: 前回うまくいかなかった理由
+const asrSkip = new Set(); // 今回うまくいかなかった録音
+const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const waiting = async () => (await db.allClips()).filter(c => c.text === undefined && (!c.noise || c.kind === 'talk') && !asrSkip.has(c.id))
+  .sort((a, b) => (b.kind === 'talk') - (a.kind === 'talk') || b.at - a.at);
+const tries = n => { try { if (n) localStorage.negotoAsrTry = n; else delete localStorage.negotoAsrTry; } catch {} };
+const textHtml = c => c.text ? `「${esc(c.text)}」` : c.text === '' ? '言葉としては聞き取れませんでした' : '';
+
+function stopAsr() { if (!asr) return; asr.w.terminate(); asr.cancel(); asr = null; tries(0); drawAsr(); }
+
+async function runAsr() {
+  if (!cfg.asr || rec || asr) return;
+  const w = new Worker('./asr-worker.js', { type: 'module' });
+  const a = asr = { w, mb: 0, ready: false, left: 0, cancel() {} };
+  asrErr = '';
+  let error = '';
+  try {
+    for (let q; asr === a && (q = await waiting()).length;) {
+      const c = q[0], wav = await db.audioOf(c.id);
+      if (asr !== a) return;
+      if (!wav) { asrSkip.add(c.id); continue; }
+      a.left = q.length; drawAsr();
+      if (!a.ready) tries(+(localStorage.negotoAsrTry || 0) + 1); // メモリ不足で落ちたかどうかを、次の起動時に見る
+      const r = await new Promise(ok => {
+        a.cancel = () => ok(null);
+        w.onerror = e => ok({ fatal: true, error: e.message || '読み込めません' });
+        w.onmessage = ({ data: d }) => { if (d.id) return ok(d); if (d.ready) a.ready = true; else a.mb = d.mb; drawAsr(); };
+        w.postMessage({ id: c.id, wav });
+      });
+      if (asr !== a || !r) return;
+      tries(0);
+      if (r.fatal) { console.error(r.error); error = '文字起こしの準備ができませんでした。通信の状態を確かめて、もう一度お試しください'; break; }
+      if (r.error) { console.error(r.error); asrSkip.add(c.id); error = '文字にできない録音がありました'; continue; }
+      await db.setText(c.id, r.text);
+      const el = document.querySelector(`[data-c="${c.id}"] .text`);
+      if (el) { el.innerHTML = textHtml(r); el.classList.toggle('none', !r.text); }
+    }
+  } catch (e) { console.error(e); error = '文字起こしが途中で止まりました'; }
+  if (asr !== a) return;
+  w.terminate(); asr = null; asrErr = error;
+  drawAsr();
+}
+
+function drawAsr() {
+  const el = $('asrBox'); if (!el) return;
+  const box = (msg, btn) => `<div class="card"><p class="sub">${msg}</p>${btn ? `<button class="more" data-a="asr">${btn}</button>` : ''}</div>`;
+  el.innerHTML = !cfg.asr ? box('録音を文字にして読めます。初回だけ、音声認識のモデル（約80MB）をダウンロードします。録音が端末の外に送られることはありません。', '文字起こしを始める')
+    : asr ? box(asr.ready ? `文字にしています（残り${asr.left}件）` : `文字起こしの準備をしています${asr.mb ? `（${Math.round(asr.mb)}MB）` : ''}`)
+    : asrErr ? box(asrErr, 'もう一度試す') : '';
+  el.hidden = !el.innerHTML;
+}
+function setAsr(on) {
+  cfg.asr = on; save(); $('asr').checked = on;
+  if (on) { asrSkip.clear(); runAsr(); } else stopAsr();
+  drawAsr();
+}
 
 /* ---------- 表示 ---------- */
 let current = null, tab = 'talk';
@@ -223,11 +283,15 @@ async function drawList() {
   $('night').innerHTML = `<div class="card">${summary(n, all)}</div>
   <div class="seg"><button data-tab="talk" class="${tab === 'talk' ? 'on' : ''}">寝言 ${cnt('talk')}</button><button data-tab="maybe" class="${tab === 'maybe' ? 'on' : ''}">未確定 ${cnt('maybe')}</button></div>
   ${tab === 'maybe' && clips.length && cfg.days ? `<p class="sub">${cfg.days}日たつと自動で消えます。残したいものは「寝言にする」を押してください。</p>` : ''}
+  ${all.length ? '<div id="asrBox" hidden></div>' : ''}
+  ${clips.some(c => !c.noise) && (cfg.asr || clips.some(c => c.text)) ? '<p class="sub">文字は機械の推測です。声でない音にも言葉が付くことがあるので、再生して確かめてください。</p>' : ''}
   ${clips.map(c => `<div class="card clip ${c.kind}" data-c="${c.id}"><button class="pl" data-a="play" aria-label="${hms(c.at)}の録音を再生"><svg><use href="#play"/></svg></button>
   <div><div class="meta"><b>${hms(c.at)}</b><span>${c.noise ? '物音・' : ''}${Math.round(c.ms / 1000)}秒</span></div><div class="wave">${c.bars.map(b => `<i style="height:${b}%"></i>`).join('')}</div></div>
+  <p class="text${c.text ? '' : ' none'}">${textHtml(c)}</p>
   <div class="act">${c.kind === 'maybe' ? '<button data-a="talk"><svg><use href="#check"/></svg>寝言にする</button>' : ''}<button data-a="del"><svg><use href="#trash"/></svg>${c.kind === 'talk' ? '寝言ではないので消す' : '消す'}</button></div></div>`).join('')
   || `<div class="card empty">${tab === 'talk' ? 'この夜の寝言はありません。' : '未確定の録音はありません。'}</div>`}
   ${health(n)}<button class="danger" id="delNight">この夜の記録をすべて消す</button>`;
+  drawAsr();
 }
 
 /* ---------- 再生と操作 ---------- */
@@ -260,13 +324,14 @@ $('night').addEventListener('click', async e => {
     if (Date.now() - armed > 5000) { armed = Date.now(); b.textContent = 'もう一度押すと消えます（元に戻せません）'; return; }
     armed = 0; stopAudio(); await db.delNight(current, (await db.clipsOf(current)).map(c => c.id)); current = null; toast('消しました'); return drawList();
   }
+  if (b.dataset.a === 'asr') return setAsr(true);
   const el = b.closest('[data-c]'); if (!el) return;
   const id = el.dataset.c, a = b.dataset.a;
   if (a === 'play') return play(id, el);
   stopAudio();
   const c = (await db.clipsOf(current)).find(x => x.id === id);
-  if (a === 'talk') { await db.putClip({ ...c, kind: 'talk', mine: true }); toast('寝言に移しました', async () => { await db.putClip(c); drawList(); }); }
-  if (a === 'del') { const wav = await db.audioOf(id); await db.delClip(id); toast('消しました', async () => { await db.addClip(c, wav); drawList(); }); }
+  if (a === 'talk') { await db.putClip({ ...c, kind: 'talk', mine: true }); runAsr(); toast('寝言に移しました', async () => { await db.putClip(c); drawList(); }); }
+  if (a === 'del') { const wav = await db.audioOf(id); await db.delClip(id); toast('消しました', async () => { await db.addClip(c, wav); drawList(); runAsr(); }); }
   drawList();
 });
 $('chips').addEventListener('click', e => { const id = e.target.dataset.id; if (id) { stopAudio(); current = +id; drawList(); } });
@@ -275,13 +340,14 @@ $('chips').addEventListener('click', e => { const id = e.target.dataset.id; if (
 const SENS_TEXT = { low: 'はっきりした寝言だけを録ります。無駄な録音は最も少なくなります。', mid: 'まずはこの設定でお試しください。', high: '小さなつぶやきも拾いますが、咳やいびきが「寝言」に混ざりやすくなります。' };
 async function drawSet() {
   for (const k of ['sens', 'days']) $(k).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(cfg[k])));
-  $('sensText').textContent = SENS_TEXT[cfg.sens]; $('keep').checked = cfg.keep;
+  $('asr').checked = cfg.asr; $('sensText').textContent = SENS_TEXT[cfg.sens]; $('keep').checked = cfg.keep;
   const e = await navigator.storage?.estimate?.().catch(() => null);
   $('usage').textContent = e?.usage ? `使用量：約${Math.round(e.usage / 1e6)}MB（アプリ本体を含む）` : '';
 }
 $('sens').onclick = e => { if (e.target.dataset.v) { cfg.sens = e.target.dataset.v; save(); drawSet(); } };
 $('days').onclick = e => { if (e.target.dataset.v) { cfg.days = +e.target.dataset.v; save(); drawSet(); } };
 $('keep').onchange = e => { cfg.keep = e.target.checked; save(); };
+$('asr').onchange = e => setAsr(e.target.checked);
 $('plug').checked = cfg.plug; $('plug').onchange = e => { cfg.plug = e.target.checked; save(); };
 
 function go(t) {
@@ -289,6 +355,7 @@ function go(t) {
   for (const v of ['home', 'list', 'set']) $(`v-${v}`).hidden = v !== t;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   scrollTo(0, 0);
+  if (t === 'list') runAsr();
   return { home: drawHome, list: drawList, set: drawSet }[t]();
 }
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.t); };
@@ -299,7 +366,10 @@ navigator.getBattery?.().then(b => { batt = b; $('bat0').value = Math.round(b.le
 (async () => {
   for (const n of await db.nights()) if (!n.end) { n.end = n.seen; n.cut = true; await db.putNight(n); } // 途中で落ちた夜
   if (cfg.days) for (const c of await db.allClips()) if (c.kind === 'maybe' && Date.now() - c.at > cfg.days * 864e5) await db.delClip(c.id);
+  // 文字起こしの準備中に2回続けて落ちたら、開くたびに落ちるのを防ぐため切る
+  if (+(localStorage.negotoAsrTry || 0) >= 2) { tries(0); cfg.asr = false; save(); toast('文字起こしの途中でアプリが止まったため、文字起こしを切りました。設定から戻せます'); }
   await go('home');
+  runAsr();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
   loadVad().catch(console.error); // 先に読み込んでおき、すぐ始められるようにする
 })();

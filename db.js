@@ -19,6 +19,8 @@ export const putNight = n => tx(['nights'], 'readwrite', s => s.put(n));
 export const clipsOf = id => tx(['clips'], 'readonly', s => s.index('night').getAll(id));
 export const allClips = () => tx(['clips'], 'readonly', s => s.getAll());
 export const putClip = c => tx(['clips'], 'readwrite', s => s.put(c));
+// 文字起こしの結果だけを書き足す。待つ間に消された録音は復活させない
+export const setText = (id, text) => tx(['clips'], 'readwrite', s => { s.get(id).onsuccess = e => { const c = e.target.result; if (c) s.put({ ...c, text }); }; });
 export const addClip = (c, wav) => tx(['clips', 'audio'], 'readwrite', (s, a) => { a.put(wav, c.id); return s.put(c); });
 export const audioOf = id => tx(['audio'], 'readonly', s => s.get(id));
 export const delClip = id => tx(['clips', 'audio'], 'readwrite', (s, a) => { a.delete(id); return s.delete(id); });
