@@ -72,8 +72,12 @@
       <label for="keep">物音も「未確定」に残す<small>寝言の取りこぼしを確かめたいときに使います</small></label>
       <input id="keep" type="checkbox" class="sw">
     </div>
-    <div class="card"><h2>保存場所</h2><p class="sub">録音はこの端末の中だけに保存され、外部には送られません。ブラウザのデータを消すと録音も消えます。</p><p class="sub" id="usage"></p></div>
-    <p class="sub center">試作版 0.1.1　<a href="THIRD_PARTY_LICENSES.txt">使用しているOSS</a></p>
+    <div class="card pair">
+      <label for="asr">録音を文字にする<small>初回だけ、音声認識のモデル（約80MB）をダウンロードします。Wi-Fiでの利用をおすすめします</small></label>
+      <input id="asr" type="checkbox" class="sw">
+    </div>
+    <div class="card"><h2>保存場所</h2><p class="sub">録音と文字起こしはこの端末の中だけに保存され、外部には送られません。ブラウザのデータを消すと録音も消えます。</p><p class="sub" id="usage"></p></div>
+    <p class="sub center">試作版 0.2.0　<a href="THIRD_PARTY_LICENSES.txt">使用しているOSS</a></p>
   </div>
 </section>
 </main>
